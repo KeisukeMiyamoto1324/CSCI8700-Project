@@ -1,0 +1,84 @@
+-- FR-001 (spec.md:29): model completed recordings and local transcription.
+-- Assumptions: timestamps are natural numbers in milliseconds, and 300 ms is inclusive.
+-- Each gesture uses two distinct Control presses. The second press starts or stops recording.
+-- The stop gesture starts after recording starts. Recording intervals include both endpoints.
+-- The prompt rejects touching and overlapping intervals. Line 82 excludes concurrency from scope.
+-- Successful local transcription after stop is a Boolean outcome. Inference time is abstracted away.
+-- Insertion prepends and removal deletes the first structurally equal recording.
+mod! FR001 {
+  -- The double-tap sentence (73–74) needs natural-number times.
+  protecting (NAT)
+
+  -- FR-001 (29) supplies the recording entity. The prompt asks for a list of them.
+  [ Recording Recordings ]
+
+  -- FR-001 (29) and the double-tap sentence (73–74): start pair, stop pair,
+  -- then whether both pairs obey the key restrictions and whether transcription was local.
+  op rec : Nat Nat Nat Nat Bool Bool -> Recording
+  -- FR-001 (29): represent zero recordings in the requested list.
+  op nil : -> Recordings
+  -- FR-001 (29): store a recording with the rest of the requested list.
+  op cons : Recording Recordings -> Recordings
+  -- FR-001 (29) and the double-tap sentence (73–74): validate the whole list.
+  op valid : Recordings -> Bool
+  -- The concurrency sentence (82) motivates the prompt's interval check.
+  op separate : Nat Nat Recordings -> Bool
+  -- FR-001 (29): the prompt asks for insertion only when the result is valid.
+  op add : Recording Recordings -> Recordings
+  -- FR-001 (29): the prompt asks for removal of a recording from the list.
+  op remove : Recording Recordings -> Recordings
+
+  -- The double-tap sentence (73–74): variables for key-press times and interval endpoints.
+  vars A B C D E F : Nat
+  -- FR-001 (29) and the double-tap sentence (73–74): variables for the two checks.
+  vars Clear Local : Bool
+  -- FR-001 (29): variables for recordings in the requested list operations.
+  vars R S : Recording
+  -- FR-001 (29): a variable for the rest of the requested list.
+  var L : Recordings
+
+  -- FR-001 (29): an empty list has no recording that can violate the rule.
+  eq valid(nil) = true .
+  -- FR-001 (29), the double-tap sentence (73–74), and the concurrency sentence (82):
+  -- require two valid gestures, local transcription, and separation from all other recordings.
+  eq valid(cons(rec(A, B, C, D, Clear, Local), L)) =
+    Clear and Local and (A < B) and (B <= A + 300)
+    and (B < C) and (C < D) and (D <= C + 300)
+    and separate(B, D, L) and valid(L) .
+
+  -- The concurrency sentence (82) motivates the interval check. An empty list passes it.
+  eq separate(A, B, nil) = true .
+  -- The concurrency sentence (82) motivates the interval check. The prompt requires a strict gap.
+  eq separate(A, B, cons(rec(C, D, E, F, Clear, Local), L)) =
+    ((B < D) or (F < A)) and separate(A, B, L) .
+
+  -- FR-001 (29): the prompt's guarded insertion prepends a valid recording.
+  eq add(R, L) = if valid(cons(R, L)) then cons(R, L) else L fi .
+
+  -- FR-001 (29): the prompt's removal leaves an empty list unchanged.
+  eq remove(R, nil) = nil .
+  -- FR-001 (29): removal deletes the first exact match and preserves the order of the rest.
+  eq remove(R, cons(S, L)) = if R == S then L else cons(S, remove(R, L)) fi .
+}
+
+-- FR-001 (29) and the double-tap sentence (73–74): 300 ms is accepted. Expect true.
+reduce in FR001 : valid(cons(rec(0, 300, 350, 400, true, true), nil)) .
+
+-- FR-001 (29) and the concurrency sentence (82): a later recording is accepted.
+-- Expect cons(rec(450, 500, 550, 600, true, true), cons(rec(0, 300, 350, 400, true, true), nil)).
+reduce in FR001 : add(rec(450, 500, 550, 600, true, true),
+                     cons(rec(0, 300, 350, 400, true, true), nil)) .
+
+-- The concurrency sentence (82) and the closed-interval assumption: reject 400 = 400.
+-- Expect cons(rec(0, 300, 350, 400, true, true), nil).
+reduce in FR001 : add(rec(350, 400, 550, 600, true, true),
+                     cons(rec(0, 300, 350, 400, true, true), nil)) .
+
+-- The concurrency sentence (82): reject overlapping intervals [300,400] and [325,550].
+-- Expect cons(rec(0, 300, 350, 400, true, true), nil).
+reduce in FR001 : add(rec(305, 325, 500, 550, true, true),
+                     cons(rec(0, 300, 350, 400, true, true), nil)) .
+
+-- FR-001 (29): verify the prompt's removal operation on one recording. Expect nil.
+reduce in FR001 : remove(rec(0, 300, 350, 400, true, true),
+                        cons(rec(0, 300, 350, 400, true, true), nil)) .
